@@ -721,3 +721,21 @@ body.dark .notice-ok { color: #8FD6A8; }
 .tour-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--mline); display: block; }
 .tour-dots i.on { background: var(--card-ink); width: 16px; border-radius: 3px; }
 .tour-replay { align-self: flex-start; margin-top: 12px; }
+
+/* ---------- 일정(과목) 보관함 · 카테고리 없음 ---------- */
+.pill.pill-none { background: transparent; border: 1px dashed var(--btn-line); color: var(--label); }
+.pill.pill-none[aria-pressed="true"] { background: #E4E2DE; border-style: solid; border-color: #B8B4AC; color: #2F2B27; }
+.archive-all { align-self: flex-start; }
+.archive-empty { margin: 12px 2px 0; }
+.archive-panel { margin-top: 16px; gap: 6px; }
+.archive-group { border: 1px solid var(--mline); border-radius: 12px; overflow: hidden; }
+.archive-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 0 12px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.archive-head b { font-weight: 600; }
+.archive-group.open .archive-head { background: var(--soft); }
+.archive-caret { width: 12px; color: var(--label); }
+.archive-items { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 10px; }
+.archive-tools { padding: 6px 4px 0; gap: 6px; }
+.list-main.static { cursor: default; }
+.legend .lg.archived { opacity: 0.75; }
+/* 설정 창 안에서 카테고리 칸이 눌려 보관함과 겹치지 않게 */
+.set-body > .cat-grid, .set-body > .archive-panel, .set-body > .archive-empty { flex: none; }

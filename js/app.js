@@ -92,6 +92,7 @@ const ICON = {
   eye: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   mail: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>',
   refresh: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+  box: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v4H3z"/><path d="M5 11v8h14v-8"/><path d="M10 15h4"/></svg>',
   undo: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>',
   redo: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg>',
   moon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>',
@@ -183,6 +184,36 @@ async function ensureUserFonts() {
   }
 }
 const isNight = () => curStyle().id === 'night';
+
+// 보관함: 과목에 archived(묶음 이름) · archivedAt 를 적어 두면 보관된 것. 지우지 않으니 지난 할 일은 원래 색 그대로
+const activeSubjects = () => S.data.subjects.filter((s) => !s.archived);
+// 범례: 쓰는 과목 + 그 달 할 일에 나오는 보관 과목
+function legendSubjects(y, m) {
+  const pre = `${y}-${pad(m)}-`;
+  const used = new Set(S.data.todos.filter((t) => t.date.startsWith(pre)).map((t) => t.subjectId));
+  return [...activeSubjects(), ...S.data.subjects.filter((s) => s.archived && used.has(s.id))];
+}
+// 보관 묶음: [{ name, at, subjects }] 최근에 보관한 묶음부터
+function archiveGroups() {
+  const map = new Map();
+  S.data.subjects.filter((s) => s.archived).forEach((s) => {
+    const g = map.get(s.archived) || { name: s.archived, at: 0, subjects: [] };
+    g.subjects.push(s);
+    g.at = Math.max(g.at, s.archivedAt || 0);
+    map.set(s.archived, g);
+  });
+  return [...map.values()].sort((a, b) => b.at - a.at);
+}
+// 과목 지우기: 과목 · 세부일정만 지우고 할 일은 "카테고리 없음"으로 남김
+function removeSubjects(ids) {
+  const set = new Set(ids);
+  S.data.subjects = S.data.subjects.filter((x) => !set.has(x.id));
+  S.data.books = S.data.books.filter((b) => !set.has(b.subjectId));
+  S.data.todos.forEach((t) => { if (set.has(t.subjectId)) { t.subjectId = null; t.bookId = null; } });
+  const first = activeSubjects()[0];
+  if (set.has(S.ui.catSubject)) S.ui.catSubject = first ? first.id : null;
+  if (S.ui.draft && set.has(S.ui.draft.subjectId)) { S.ui.draft.subjectId = null; S.ui.draft.bookId = null; }
+}
 
 function colorOf(subjectId) {
   const s = byId(S.data.subjects, subjectId);
@@ -972,7 +1003,7 @@ function viewPrintSheet() {
   }
 
   const monthExams = exams.filter((e) => e.date.startsWith(`${y}-${pad(m)}`));
-  const legend = !mono && weekMode() ? monthWeeks(y, m).map((k) => `<span class="ps-lg"><i style="background:${weekColor(k)[2]}"></i>${shortDate(k)}~ 주</span>`).join('') : S.data.subjects.map((s) => {
+  const legend = !mono && weekMode() ? monthWeeks(y, m).map((k) => `<span class="ps-lg"><i style="background:${weekColor(k)[2]}"></i>${shortDate(k)}~ 주</span>`).join('') : legendSubjects(y, m).map((s) => {
     if (mono) return `<span class="ps-lg">(${esc(abbrOf(s))}) ${esc(s.name)}</span>`;
     const c = colorOf(s.id);
     return `<span class="ps-lg"><i style="background:${c[1]}"></i><i style="background:${c[2]}"></i>${esc(s.name)}</span>`;
@@ -1056,9 +1087,9 @@ function viewLegend() {
     <span class="sub-text legend-help">주간 체크 모드 · 체크한 날이 속한 주의 색으로 칠해져요 (지난주 할 일을 이번 주에 하면 이번 주 색) · 칩 드래그 = 날짜 이동 · 순서 바꾸기</span>
   </footer>`;
   }
-  const items = S.data.subjects.map((s) => {
+  const items = legendSubjects(S.ui.year, S.ui.month).map((s) => {
     const c = colorOf(s.id);
-    return `<span class="lg"><span class="sw" style="background:${c[1]}"></span><span class="sw" style="background:${c[2]}"></span>${esc(s.name)}</span>`;
+    return `<span class="lg${s.archived ? ' archived' : ''}"><span class="sw" style="background:${c[1]}"></span><span class="sw" style="background:${c[2]}"></span>${esc(s.name)}</span>`;
   }).join('');
   return `<footer class="legend">
     <span class="sub-text">Category1</span>${items}
@@ -1208,15 +1239,17 @@ function viewTodoModal() {
   const dr = S.ui.draft;
   const [, mm, dd] = dr.date.split('-').map(Number);
   const col = colorOf(dr.subjectId);
-  const subjects = S.data.subjects.map((s) => {
+  const pickable = S.data.subjects.filter((s) => !s.archived || s.id === dr.subjectId);
+  const noneOn = !dr.subjectId;
+  const subjects = pickable.map((s) => {
     const c = colorOf(s.id);
     const on = dr.subjectId === s.id;
-    return `<button class="pill" data-act="pick-subject" data-id="${s.id}" aria-pressed="${on}" style="background:${on ? c[2] : c[1]};border-color:${on ? c[2] : c[1]};color:${inkOn(on ? c[2] : c[1])}">${esc(s.name)}</button>`;
-  }).join('') || '<span class="hint">등록된 일정이 없어요. 카테고리에서 일정을 추가하세요.</span>';
+    return `<button class="pill" data-act="pick-subject" data-id="${s.id}" aria-pressed="${on}" style="background:${on ? c[2] : c[1]};border-color:${on ? c[2] : c[1]};color:${inkOn(on ? c[2] : c[1])}">${esc(s.name)}${s.archived ? ' <small>(보관)</small>' : ''}</button>`;
+  }).join('') + `<button class="pill pill-none" data-act="pick-subject" data-id="" aria-pressed="${noneOn}">카테고리 없음</button>`;
 
   let books;
   if (!dr.subjectId) {
-    books = '<div class="notice">먼저 Category1에서 일정을 선택하면, 그 일정의 세부일정만 보여요.</div>';
+    books = '<div class="notice">Category1에서 일정을 고르면 그 일정의 세부일정을 고를 수 있어요. 카테고리 없이 저장해도 돼요.</div>';
   } else {
     const list = S.data.books.filter((b) => b.subjectId === dr.subjectId);
     books = '<div class="row-wrap">' + list.map((b) => {
@@ -1256,7 +1289,7 @@ function viewTodoModal() {
     <div class="modal-foot">
       ${dr.id ? '<button class="btn danger" data-act="delete-todo" style="margin-right:auto">삭제</button>' : ''}
       <button class="btn" data-act="close-modal">취소</button>
-      <button class="btn btn-primary" data-act="save-todo"${dr.subjectId ? '' : ' disabled title="일정을 먼저 선택하세요"'}>저장</button>
+      <button class="btn btn-primary" data-act="save-todo"${dr.subjectId || (dr.text || '').trim() ? '' : ' disabled title="일정을 고르거나 내용을 적어 주세요"'}>저장</button>
     </div>
   </div>`;
 }
@@ -1370,9 +1403,9 @@ function moveBtns(kind, item, list) {
 
 function categoryBody() {
   const subId = S.ui.catSubject;
-  const sub = byId(S.data.subjects, subId);
+  const sub = byId(activeSubjects(), subId);
   const th = curTheme();
-  const subjects = S.data.subjects.map((s) => {
+  const subjects = activeSubjects().map((s) => {
     const c = colorOf(s.id);
     const n = S.data.books.filter((b) => b.subjectId === s.id).length;
     return `<div class="list-row${s.id === subId ? ' sel' : ''}">
@@ -1380,8 +1413,9 @@ function categoryBody() {
         <span class="sw" style="background:${c[1]}"></span><span class="sw sw-overlap" style="background:${c[2]}"></span>
         <span class="list-name">${esc(s.name)}</span><span class="hint small">세부일정 ${n}</span>
       </button>
-      ${moveBtns('subjects', s, S.data.subjects)}
+      ${moveBtns('subjects', s, activeSubjects())}
       <button class="icon-btn sm" data-act="rename-subject" data-id="${s.id}" aria-label="${esc(s.name)} 이름 바꾸기">${ICON.pencil}</button>
+      <button class="icon-btn sm" data-act="archive-subject" data-id="${s.id}" aria-label="${esc(s.name)} 보관함으로" title="보관함으로">${ICON.box}</button>
       <button class="icon-btn sm" data-act="delete-subject" data-id="${s.id}" aria-label="${esc(s.name)} 삭제">${ICON.x}</button>
     </div>`;
   }).join('') || '<span class="hint">아직 일정이 없어요.</span>';
@@ -1409,6 +1443,7 @@ function categoryBody() {
           <input class="field" data-enter="add-subject" id="new-subject" placeholder="새 일정 (예: 운동)" maxlength="20" aria-label="새 일정 이름" autocomplete="off">
           <button class="btn" data-act="add-subject">추가</button>
         </div>
+        ${activeSubjects().length ? '<button class="link-btn archive-all" data-act="archive-all">지금 일정 전부 보관함으로 (시험이 끝났을 때)</button>' : ''}
       </section>
       <section class="cat-panel" style="background:${tint}">
         <h3>Category2 <span class="hint small">${sub ? esc(sub.name) + '의 세부일정 / 문제집' : '세부일정 / 문제집 · 일정을 먼저 선택하세요'}</span></h3>
@@ -1418,7 +1453,37 @@ function categoryBody() {
           <button class="btn" data-act="add-book"${sub ? '' : ' disabled'}>추가</button>
         </div>
       </section>
+    </div>
+    ${archiveBody()}`;
+}
+
+// 보관함: 묶음별로 접어서 보여 줌
+function archiveBody() {
+  const groups = archiveGroups();
+  if (!groups.length) return '<p class="hint small archive-empty">보관함이 비어 있어요. 시험이 끝나면 일정 옆 상자 버튼이나 "전부 보관함으로"로 옮겨 두세요. 지난 할 일은 원래 색 그대로 남아요.</p>';
+  const rows = groups.map((g) => {
+    const items = g.subjects.map((s) => {
+      const c = colorOf(s.id);
+      const n = S.data.todos.filter((t) => t.subjectId === s.id).length;
+      return `<div class="list-row">
+        <span class="list-main static"><span class="sw" style="background:${c[1]}"></span><span class="sw sw-overlap" style="background:${c[2]}"></span><span class="list-name">${esc(s.name)}</span><span class="hint small">할 일 ${n}</span></span>
+        <button class="btn btn-sm" data-act="unarchive-subject" data-id="${s.id}">꺼내기</button>
+        <button class="icon-btn sm" data-act="delete-subject" data-id="${s.id}" aria-label="${esc(s.name)} 삭제">${ICON.x}</button>
+      </div>`;
+    }).join('');
+    const open = S.ui.archiveOpen === g.name;
+    return `<div class="archive-group${open ? ' open' : ''}">
+      <button class="archive-head" data-act="archive-toggle" data-name="${esc(g.name)}" aria-expanded="${open}">
+        <span class="archive-caret">${open ? '▾' : '▸'}</span><b>${esc(g.name)}</b><span class="hint small">일정 ${g.subjects.length}개${g.at ? ' · ' + new Date(g.at).toLocaleDateString('ko-KR') : ''}</span>
+      </button>
+      ${open ? `<div class="archive-items">${items}
+        <div class="row-wrap archive-tools">
+          <button class="btn btn-sm" data-act="unarchive-group" data-name="${esc(g.name)}">묶음 전부 꺼내기</button>
+          <button class="btn btn-sm danger" data-act="delete-group" data-name="${esc(g.name)}">묶음 지우기</button>
+        </div></div>` : ''}
     </div>`;
+  }).join('');
+  return `<section class="cat-panel archive-panel"><h3>보관함 <span class="hint small">지난 할 일은 원래 색 그대로 캘린더에 남아요 · 지우면 할 일은 "카테고리 없음"으로 남아요</span></h3>${rows}</section>`;
 }
 
 function styleBody() {
@@ -1717,7 +1782,7 @@ function openSettings(tab, opts) {
   const extra = { setTab: tab };
   if ('returnToTodo' in o) extra.returnToTodo = o.returnToTodo;
   if (o.catSubject) extra.catSubject = o.catSubject;
-  if (tab === 'category' && !S.ui.catSubject && !o.catSubject) extra.catSubject = S.data.subjects[0] ? S.data.subjects[0].id : null;
+  if (tab === 'category' && !S.ui.catSubject && !o.catSubject) extra.catSubject = activeSubjects()[0] ? activeSubjects()[0].id : null;
   if (tab === 'export') extra.export = {};
   openModal('settings', extra);
   if (tab === 'export') setTimeout(makeExportImage, 30);
@@ -1863,7 +1928,8 @@ const actions = {
   },
   'pick-subject': (el) => {
     const dr = S.ui.draft;
-    if (dr.subjectId !== el.dataset.id) { dr.subjectId = el.dataset.id; dr.bookId = null; }
+    const id = el.dataset.id || null;
+    if (dr.subjectId !== id) { dr.subjectId = id; dr.bookId = null; }
     render();
   },
   'pick-book': (el) => {
@@ -1879,7 +1945,7 @@ const actions = {
   },
   'save-todo': () => {
     const dr = S.ui.draft;
-    if (!dr || !dr.subjectId) return;
+    if (!dr || (!dr.subjectId && !(dr.text || '').trim())) return;
     const clean = { id: dr.id || newId('t'), date: dr.date, subjectId: dr.subjectId, bookId: dr.bookId || null, text: (dr.text || '').trim(), done: !!dr.done, order: dr.order || Date.now() };
     if (clean.done) clean.doneOn = dr.doneOn || todayKey();
     const i = S.data.todos.findIndex((t) => t.id === clean.id);
@@ -1928,10 +1994,10 @@ const actions = {
     const name = input.value.trim();
     if (!name) { input.focus(); return; }
     const n = curTheme().c.length;
-    const used = new Set(S.data.subjects.map((s) => s.color % n));
+    const used = new Set(activeSubjects().map((s) => s.color % n)); // 보관한 과목 색은 다시 쓸 수 있음
     let color = 0;
     while (used.has(color) && color < n) color++;
-    if (color === n) color = S.data.subjects.length % n;
+    if (color === n) color = activeSubjects().length % n;
     const s = { id: newId('s'), name, color, order: Date.now() };
     S.data.subjects.push(s);
     S.ui.catSubject = s.id;
@@ -1957,7 +2023,7 @@ const actions = {
     const all = S.data[kind];
     const item = byId(all, el.dataset.id);
     if (!item) return;
-    const peers = kind === 'books' ? all.filter((b) => b.subjectId === item.subjectId) : all;
+    const peers = kind === 'books' ? all.filter((b) => b.subjectId === item.subjectId) : all.filter((x) => !x.archived);
     const other = peers[peers.indexOf(item) + Number(el.dataset.dir)];
     if (!other) return;
     const a = all.indexOf(item), b = all.indexOf(other);
@@ -1970,15 +2036,59 @@ const actions = {
     const s = byId(S.data.subjects, el.dataset.id);
     if (!s) return;
     const nTodo = S.data.todos.filter((t) => t.subjectId === s.id).length;
-    const msg = `'${s.name}' 일정을 삭제할까요?\n이 일정의 세부일정도 함께 삭제돼요.` + (nTodo ? `\n이 일정으로 등록된 할 일 ${nTodo}개도 함께 삭제돼요.` : '');
+    const msg = `'${s.name}' 일정을 지울까요?\n이 일정의 세부일정도 함께 지워져요.` + (nTodo ? `\n이 일정으로 등록된 할 일 ${nTodo}개는 지워지지 않고 "카테고리 없음"으로 남아요.` : '');
     if (!confirm(msg)) return;
-    S.data.subjects = S.data.subjects.filter((x) => x.id !== s.id);
-    S.data.books = S.data.books.filter((b) => b.subjectId !== s.id);
-    S.data.todos = S.data.todos.filter((t) => t.subjectId !== s.id);
-    if (S.ui.catSubject === s.id) S.ui.catSubject = S.data.subjects[0] ? S.data.subjects[0].id : null;
-    if (S.ui.draft && S.ui.draft.subjectId === s.id) { S.ui.draft.subjectId = null; S.ui.draft.bookId = null; }
+    removeSubjects([s.id]);
     commit();
   },
+  'archive-subject': (el) => {
+    const s = byId(S.data.subjects, el.dataset.id);
+    if (!s) return;
+    const last = archiveGroups()[0];
+    const name = prompt(`'${s.name}'을(를) 보관함 어느 묶음에 넣을까요? (예: 2학기 중간고사)`, last ? last.name : '');
+    if (name === null) return;
+    s.archived = name.trim().slice(0, 30) || '보관함';
+    s.archivedAt = Date.now();
+    if (S.ui.catSubject === s.id) S.ui.catSubject = activeSubjects()[0] ? activeSubjects()[0].id : null;
+    S.ui.archiveOpen = s.archived;
+    commit();
+  },
+  'archive-all': () => {
+    const list = activeSubjects();
+    if (!list.length) return;
+    const t = new Date();
+    const name = prompt(`지금 일정 ${list.length}개를 보관함으로 옮겨요. 묶음 이름을 정해 주세요.\n(지난 할 일은 원래 색 그대로 캘린더에 남아요)`, `${t.getFullYear()}년 ${t.getMonth() + 1}월까지`);
+    if (name === null) return;
+    const g = name.trim().slice(0, 30) || '보관함';
+    const at = Date.now();
+    list.forEach((s) => { s.archived = g; s.archivedAt = at; });
+    S.ui.catSubject = null;
+    S.ui.archiveOpen = g;
+    commit();
+  },
+  'unarchive-subject': (el) => {
+    const s = byId(S.data.subjects, el.dataset.id);
+    if (!s) return;
+    delete s.archived;
+    delete s.archivedAt;
+    S.ui.catSubject = s.id;
+    commit();
+  },
+  'unarchive-group': (el) => {
+    const list = S.data.subjects.filter((s) => s.archived === el.dataset.name);
+    list.forEach((s) => { delete s.archived; delete s.archivedAt; });
+    if (list[0]) S.ui.catSubject = list[0].id;
+    commit();
+  },
+  'delete-group': (el) => {
+    const list = S.data.subjects.filter((s) => s.archived === el.dataset.name);
+    if (!list.length) return;
+    const nTodo = S.data.todos.filter((t) => list.some((s) => s.id === t.subjectId)).length;
+    if (!confirm(`'${el.dataset.name}' 묶음의 일정 ${list.length}개를 지울까요?\n세부일정도 함께 지워지고, 할 일 ${nTodo}개는 "카테고리 없음"으로 남아요.`)) return;
+    removeSubjects(list.map((s) => s.id));
+    commit();
+  },
+  'archive-toggle': (el) => { S.ui.archiveOpen = S.ui.archiveOpen === el.dataset.name ? null : el.dataset.name; render(); },
   'subject-color': (el) => {
     const s = byId(S.data.subjects, S.ui.catSubject);
     if (!s) return;
@@ -2336,6 +2446,9 @@ function bindEvents() {
       S.ui.draft.text = el.value;
       const p = document.querySelector('[data-preview-text]');
       if (p) p.textContent = el.value || (S.ui.draft.subjectId ? '' : '일정을 선택하세요');
+      // 카테고리 없이도 내용을 적으면 저장할 수 있음
+      const save = document.querySelector('[data-act="save-todo"]');
+      if (save) save.disabled = !S.ui.draft.subjectId && !el.value.trim();
     }
   });
 
